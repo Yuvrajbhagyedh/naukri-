@@ -8,9 +8,12 @@ on:
 
 jobs:
   refresh:
-    # Runs on this PC (naukri-home-pc), not GitHub's cloud runners: Naukri's firewall
-    # (Akamai) flatly blocks the login page for known datacenter/cloud IP ranges, which
-    # is exactly what GitHub-hosted runners use. A residential/home IP isn't blocked.
+    # Runs on this PC (naukri-home-pc), not GitHub's cloud runners. Naukri's Akamai
+    # bot-protection returns a flat "Access Denied" on the login page for Playwright's
+    # bundled Chromium fingerprint — reproduced even from this PC's own residential IP,
+    # so it wasn't an IP block. Fix is in refreshProfile.js (drives real installed Chrome
+    # via channel: 'chrome' instead of bundled Chromium); running on a real PC with a
+    # real Chrome install is what makes that possible.
     runs-on: [self-hosted, windows]
     timeout-minutes: 10
     steps:
@@ -19,15 +22,13 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Install Playwright browsers
-        run: npx playwright install chromium
-
       - name: Run profile refresh
         env:
           NAUKRI_EMAIL: ${{ secrets.NAUKRI_EMAIL }}
           NAUKRI_PASSWORD: ${{ secrets.NAUKRI_PASSWORD }}
           NAUKRI_FIRST_NAME: ${{ secrets.NAUKRI_FIRST_NAME }}
           NAUKRI_LAST_NAME: ${{ secrets.NAUKRI_LAST_NAME }}
+          HEADLESS: 'false'
         run: node refreshProfile.js
 
       - name: Upload screenshots

@@ -42,6 +42,10 @@ async function shot(page, name) {
 
 async function login(page, email, password) {
   log('Navigating to Naukri login...');
+  // Land on the homepage first rather than deep-linking straight to the login page —
+  // a direct hit on a sensitive endpoint with no referrer looks more bot-like to Akamai.
+  await page.goto('https://www.naukri.com/', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(1500);
   await page.goto('https://www.naukri.com/nlogin/login', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(1500);
   try {
@@ -125,8 +129,23 @@ async function run() {
     process.exit(1);
   }
 
-  const browser = await chromium.launch({ headless: HEADLESS, slowMo: HEADLESS ? 0 : 30 });
-  const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  // Drive the real installed Chrome (channel: 'chrome'), not Playwright's bundled Chromium —
+  // Naukri's Akamai bot-protection was fingerprinting and blocking the bundled browser outright
+  // (an "Access Denied" edge block on the login page, reproduced even from a residential IP,
+  // so it wasn't IP reputation — it was the automation fingerprint itself).
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    headless: HEADLESS,
+    slowMo: HEADLESS ? 0 : 30,
+    args: ['--disable-blink-features=AutomationControlled'],
+  });
+  const context = await browser.newContext({
+    viewport: { width: 1366, height: 900 },
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+  });
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+  });
   const page = await context.newPage();
 
   let nameOk = false;
