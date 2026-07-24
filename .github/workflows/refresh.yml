@@ -2,11 +2,13 @@ name: Refresh Naukri Profile
 
 on:
   schedule:
-    # Runs 3x daily, IST times (cron below is UTC): 9:00 AM, 12:00 PM, 12:00 AM.
+    # Kept as a harmless backup, but GitHub's own schedule trigger is documented as
+    # "best effort" and can lag several minutes — the real, reliable trigger is the
+    # Windows Task Scheduler entry "NaukriReliableTrigger" on the runner PC itself,
+    # which calls `gh workflow run` at the exact time (9 AM / 12 PM / 12 AM IST).
     - cron: '30 3 * * *'   # 09:00 IST
     - cron: '30 6 * * *'   # 12:00 IST (midday)
     - cron: '30 18 * * *'  # 00:00 IST (midnight)
-    - cron: '45 18 * * *'  # TEMP: schedule-trigger test, remove after confirming
   workflow_dispatch: {}
 
 jobs:
