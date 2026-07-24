@@ -101,25 +101,41 @@ async function refreshName(page, firstName, lastName) {
     if (!nameEl) return { ok: false, reason: 'name-text-not-found' };
     const nameRect = nameEl.getBoundingClientRect();
 
-    const candidates = Array.from(document.querySelectorAll('[class*="edit" i], i, svg, span[class*="ic" i]'));
-    let best = null;
-    let bestDist = Infinity;
-    for (const c of candidates) {
+    // Don't guess by tag/class (icon markup varies wildly — <img>, <svg>, <i>, custom
+    // classes like "ic-pencil"). Instead scan every element near the name and pick the
+    // smallest icon-sized one (8-60px square-ish) — icons are reliably smaller than any
+    // surrounding text/container element.
+    const nearby = [];
+    for (const c of document.querySelectorAll('*')) {
       const r = c.getBoundingClientRect();
-      if (r.width < 1 || r.height < 1) continue;
       const dy = Math.abs((r.top + r.height / 2) - (nameRect.top + nameRect.height / 2));
       const dx = r.left - nameRect.right;
       if (dy > 40 || dx < -10 || dx > 150) continue;
-      const dist = Math.hypot(dx, dy);
-      if (dist < bestDist) { bestDist = dist; best = c; }
+      nearby.push({ el: c, r });
     }
-    if (!best) return { ok: false, reason: 'edit-icon-not-found', nameRect: { top: nameRect.top, left: nameRect.left, right: nameRect.right } };
+    let best = null;
+    let bestArea = Infinity;
+    for (const { el, r } of nearby) {
+      if (r.width < 8 || r.height < 8 || r.width > 60 || r.height > 60) continue;
+      const area = r.width * r.height;
+      if (area < bestArea) { bestArea = area; best = el; }
+    }
+    if (!best) {
+      const dump = nearby.slice(0, 20).map(({ el, r }) => ({
+        tag: el.tagName, cls: el.className, w: Math.round(r.width), h: Math.round(r.height),
+      }));
+      return {
+        ok: false, reason: 'edit-icon-not-found',
+        nameRect: { top: nameRect.top, left: nameRect.left, right: nameRect.right },
+        nearbyElements: dump,
+      };
+    }
     best.setAttribute('data-name-edit-icon', '1');
     return { ok: true };
   }, fullName);
 
   if (!found.ok) {
-    throw new Error(`Could not find the name edit icon (${found.reason}). Looked for full name "${fullName}".`);
+    throw new Error(`Could not find the name edit icon (${found.reason}). Looked for full name "${fullName}". ${found.nearbyElements ? 'Nearby elements: ' + JSON.stringify(found.nearbyElements) : ''}`);
   }
 
   await page.locator('[data-name-edit-icon="1"]').click();
