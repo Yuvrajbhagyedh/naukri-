@@ -1,0 +1,41 @@
+name: Refresh Naukri Profile
+
+on:
+  schedule:
+    # 09:00 IST daily (03:30 UTC). Edit this to change frequency/time.
+    - cron: '30 3 * * *'
+  workflow_dispatch: {}
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Run profile refresh
+        env:
+          NAUKRI_EMAIL: ${{ secrets.NAUKRI_EMAIL }}
+          NAUKRI_PASSWORD: ${{ secrets.NAUKRI_PASSWORD }}
+          NAUKRI_FIRST_NAME: ${{ secrets.NAUKRI_FIRST_NAME }}
+          NAUKRI_LAST_NAME: ${{ secrets.NAUKRI_LAST_NAME }}
+        run: node refreshProfile.js
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: screenshots/
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,166 @@
+/**
+ * Naukri profile refresher.
+ *
+ * Logs in, re-saves the same first/last name, and re-uploads the same resume file.
+ * Naukri bumps a profile's "last updated" timestamp on both actions, which is what
+ * pushes it back up in recruiter search results — the same trick as manually
+ * clicking "Save" on your profile every day, just automated.
+ *
+ * Naukri's exact DOM (edit icons, modal field names) isn't verifiable without an
+ * authenticated session, so every step here is written defensively (regex/text based,
+ * multiple fallback selectors) and takes a screenshot at each stage. Check the
+ * screenshots/ folder (uploaded as a workflow artifact in CI) after the first run
+ * to confirm each step actually did what it says.
+ */
+const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
+
+const SCREENSHOT_DIR = path.join(__dirname, 'screenshots');
+const RESUME_PATH = path.join(__dirname, 'resume.pdf');
+
+const EMAIL = process.env.NAUKRI_EMAIL;
+const PASSWORD = process.env.NAUKRI_PASSWORD;
+const FIRST_NAME = process.env.NAUKRI_FIRST_NAME || 'Yuvraj';
+const LAST_NAME = process.env.NAUKRI_LAST_NAME || 'K';
+const HEADLESS = process.env.HEADLESS !== 'false';
+
+function log(msg) {
+  console.log(`[${new Date().toLocaleTimeString()}] ${msg}`);
+}
+
+async function shot(page, name) {
+  try {
+    fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+    const file = path.join(SCREENSHOT_DIR, `${name}.png`);
+    await page.screenshot({ path: file, fullPage: true });
+    log(`  Screenshot saved: ${file}`);
+  } catch (e) {
+    log(`  Couldn't save screenshot "${name}": ${e.message}`);
+  }
+}
+
+async function login(page, email, password) {
+  log('Navigating to Naukri login...');
+  await page.goto('https://www.naukri.com/nlogin/login', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(1500);
+  try {
+    await page.click('[class*="close-btn"], [class*="closeModal"], .modal-close', { timeout: 2000 });
+  } catch {}
+
+  log('Filling credentials...');
+  await page.fill('#usernameField', email);
+  await page.fill('#passwordField', password);
+  await page.click('button[type="submit"]');
+  await page.waitForTimeout(3000);
+
+  await page.goto('https://www.naukri.com/mnjuser/profile', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2500);
+  log('Logged in. Current URL: ' + page.url());
+
+  if (page.url().includes('/nlogin/login')) {
+    throw new Error('Still on login page after submit — credentials likely rejected or a CAPTCHA/OTP appeared.');
+  }
+}
+
+async function refreshResume(page) {
+  log('Re-uploading resume...');
+  const fileInput = page.locator('input[type="file"]').first();
+  if ((await fileInput.count()) === 0) {
+    throw new Error('No file input found on profile page for resume upload.');
+  }
+  await fileInput.setInputFiles(RESUME_PATH);
+  await page.waitForTimeout(6000);
+  await shot(page, 'after-resume-upload');
+  log('Resume re-upload triggered.');
+}
+
+async function refreshName(page, firstName, lastName) {
+  log('Refreshing profile name...');
+
+  // Find an edit (pencil) icon near the top of the page — Naukri shows the
+  // candidate's name/basic-details in the header area with an adjacent edit icon.
+  const editIcon = page.locator(
+    '[class*="edit" i]:not(:has-text("")), i[class*="edit" i], span[class*="edit" i], [class*="ico-edit" i]'
+  ).first();
+
+  if ((await editIcon.count()) === 0) {
+    throw new Error('Could not find an edit icon for the profile name/basic-details section.');
+  }
+  await editIcon.click();
+  await page.waitForTimeout(1500);
+  await shot(page, 'name-edit-modal-opened');
+
+  // Look for inputs whose placeholder/aria-label/name mentions "first" or "last" name.
+  const firstInput = page.locator(
+    'input[placeholder*="First" i], input[name*="first" i], input[aria-label*="First" i]'
+  ).first();
+  const lastInput = page.locator(
+    'input[placeholder*="Last" i], input[name*="last" i], input[aria-label*="Last" i]'
+  ).first();
+
+  if ((await firstInput.count()) === 0 || (await lastInput.count()) === 0) {
+    throw new Error('Could not find First/Last name inputs in the edit modal.');
+  }
+
+  await firstInput.fill('');
+  await firstInput.fill(firstName);
+  await lastInput.fill('');
+  await lastInput.fill(lastName);
+  await shot(page, 'name-refilled');
+
+  const saveBtn = page.locator('button, [role="button"]').filter({ hasText: /^(Save|Update)$/i }).first();
+  if ((await saveBtn.count()) === 0) {
+    throw new Error('Could not find a Save/Update button in the edit modal.');
+  }
+  await saveBtn.click();
+  await page.waitForTimeout(3000);
+  await shot(page, 'after-name-save');
+  log('Profile name re-saved.');
+}
+
+async function run() {
+  if (!EMAIL || !PASSWORD) {
+    console.error('Missing NAUKRI_EMAIL / NAUKRI_PASSWORD environment variables.');
+    process.exit(1);
+  }
+
+  const browser = await chromium.launch({ headless: HEADLESS, slowMo: HEADLESS ? 0 : 30 });
+  const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const page = await context.newPage();
+
+  let nameOk = false;
+  let resumeOk = false;
+
+  try {
+    await login(page, EMAIL, PASSWORD);
+    await shot(page, 'profile-loaded');
+
+    try {
+      await refreshName(page, FIRST_NAME, LAST_NAME);
+      nameOk = true;
+    } catch (e) {
+      log('Name refresh failed: ' + e.message);
+      await shot(page, 'name-refresh-error');
+    }
+
+    try {
+      await refreshResume(page);
+      resumeOk = true;
+    } catch (e) {
+      log('Resume refresh failed: ' + e.message);
+      await shot(page, 'resume-refresh-error');
+    }
+  } catch (err) {
+    console.error('Fatal error:', err.message);
+    await shot(page, 'fatal-error');
+    process.exitCode = 1;
+  } finally {
+    await browser.close();
+  }
+
+  log(`\n=== Done. Name refreshed: ${nameOk} | Resume refreshed: ${resumeOk} ===`);
+  if (!nameOk && !resumeOk) process.exitCode = 1;
+}
+
+run();

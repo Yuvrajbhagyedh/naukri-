@@ -1,0 +1,13 @@
+{
+  "name": "naukri-refresh-bot",
+  "version": "1.0.0",
+  "description": "Keeps a Naukri profile looking recently active by re-saving the name and re-uploading the resume on a schedule",
+  "main": "refreshProfile.js",
+  "scripts": {
+    "start": "node refreshProfile.js",
+    "install-browsers": "npx playwright install --with-deps chromium"
+  },
+  "dependencies": {
+    "playwright": "^1.44.0"
+  }
+}
