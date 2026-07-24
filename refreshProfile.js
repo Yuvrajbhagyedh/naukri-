@@ -96,7 +96,12 @@ async function refreshName(page, firstName, lastName) {
         .filter((n) => n.nodeType === Node.TEXT_NODE)
         .map((n) => n.textContent.trim())
         .join('');
-      if (directText === fullName) { nameEl = el; break; }
+      if (directText !== fullName) continue;
+      // Pages often render hidden/duplicate copies of the same text for responsive
+      // layouts — only take one that's actually visible on screen.
+      if (el.offsetParent === null) continue;
+      nameEl = el;
+      break;
     }
     if (!nameEl) return { ok: false, reason: 'name-text-not-found' };
     const nameRect = nameEl.getBoundingClientRect();
