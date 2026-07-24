@@ -2,8 +2,10 @@ name: Refresh Naukri Profile
 
 on:
   schedule:
-    # 09:00 IST daily (03:30 UTC). Edit this to change frequency/time.
-    - cron: '30 3 * * *'
+    # Runs 3x daily, IST times (cron below is UTC): 9:00 AM, 12:00 PM, 12:00 AM.
+    - cron: '30 3 * * *'   # 09:00 IST
+    - cron: '30 6 * * *'   # 12:00 IST (midday)
+    - cron: '30 18 * * *'  # 00:00 IST (midnight)
   workflow_dispatch: {}
 
 jobs:
