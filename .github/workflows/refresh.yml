@@ -8,20 +8,19 @@ on:
 
 jobs:
   refresh:
-    runs-on: ubuntu-latest
+    # Runs on this PC (naukri-home-pc), not GitHub's cloud runners: Naukri's firewall
+    # (Akamai) flatly blocks the login page for known datacenter/cloud IP ranges, which
+    # is exactly what GitHub-hosted runners use. A residential/home IP isn't blocked.
+    runs-on: [self-hosted, windows]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
 
       - name: Install dependencies
         run: npm install
 
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
 
       - name: Run profile refresh
         env:
