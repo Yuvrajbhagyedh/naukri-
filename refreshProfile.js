@@ -82,16 +82,47 @@ async function refreshResume(page) {
 async function refreshName(page, firstName, lastName) {
   log('Refreshing profile name...');
 
-  // Find an edit (pencil) icon near the top of the page — Naukri shows the
-  // candidate's name/basic-details in the header area with an adjacent edit icon.
-  const editIcon = page.locator(
-    '[class*="edit" i]:not(:has-text("")), i[class*="edit" i], span[class*="edit" i], [class*="ico-edit" i]'
-  ).first();
+  // The profile page has many pencil/edit icons (Education, Languages, Projects, etc.),
+  // so a plain "first edit icon on the page" match is unreliable. Instead: find the element
+  // whose own text is exactly the full name, then pick whichever "edit"-ish icon sits
+  // closest to it (same row, just to the right) — mirrors the geometric-proximity pattern
+  // already used successfully in apply.js for finding Apply buttons.
+  const fullName = `${firstName} ${lastName}`.trim();
+  const found = await page.evaluate((fullName) => {
+    const all = Array.from(document.querySelectorAll('body *'));
+    let nameEl = null;
+    for (const el of all) {
+      const directText = Array.from(el.childNodes)
+        .filter((n) => n.nodeType === Node.TEXT_NODE)
+        .map((n) => n.textContent.trim())
+        .join('');
+      if (directText === fullName) { nameEl = el; break; }
+    }
+    if (!nameEl) return { ok: false, reason: 'name-text-not-found' };
+    const nameRect = nameEl.getBoundingClientRect();
 
-  if ((await editIcon.count()) === 0) {
-    throw new Error('Could not find an edit icon for the profile name/basic-details section.');
+    const candidates = Array.from(document.querySelectorAll('[class*="edit" i], i, svg, span[class*="ic" i]'));
+    let best = null;
+    let bestDist = Infinity;
+    for (const c of candidates) {
+      const r = c.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) continue;
+      const dy = Math.abs((r.top + r.height / 2) - (nameRect.top + nameRect.height / 2));
+      const dx = r.left - nameRect.right;
+      if (dy > 40 || dx < -10 || dx > 150) continue;
+      const dist = Math.hypot(dx, dy);
+      if (dist < bestDist) { bestDist = dist; best = c; }
+    }
+    if (!best) return { ok: false, reason: 'edit-icon-not-found', nameRect: { top: nameRect.top, left: nameRect.left, right: nameRect.right } };
+    best.setAttribute('data-name-edit-icon', '1');
+    return { ok: true };
+  }, fullName);
+
+  if (!found.ok) {
+    throw new Error(`Could not find the name edit icon (${found.reason}). Looked for full name "${fullName}".`);
   }
-  await editIcon.click();
+
+  await page.locator('[data-name-edit-icon="1"]').click();
   await page.waitForTimeout(1500);
   await shot(page, 'name-edit-modal-opened');
 
@@ -104,6 +135,12 @@ async function refreshName(page, firstName, lastName) {
   ).first();
 
   if ((await firstInput.count()) === 0 || (await lastInput.count()) === 0) {
+    // Dump every visible input's identifying attributes so a follow-up fix doesn't need
+    // another blind screenshot round-trip.
+    const inputsDump = await page.evaluate(() => Array.from(document.querySelectorAll('input'))
+      .filter((i) => i.offsetParent !== null)
+      .map((i) => ({ type: i.type, name: i.name, placeholder: i.placeholder, ariaLabel: i.getAttribute('aria-label'), value: i.value })));
+    log('  Visible inputs on page: ' + JSON.stringify(inputsDump));
     throw new Error('Could not find First/Last name inputs in the edit modal.');
   }
 
