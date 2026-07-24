@@ -97,9 +97,14 @@ async function refreshName(page, firstName, lastName) {
         .map((n) => n.textContent.trim())
         .join('');
       if (directText !== fullName) continue;
-      // Pages often render hidden/duplicate copies of the same text for responsive
-      // layouts — only take one that's actually visible on screen.
+      // Pages often render hidden/duplicate copies of the same text — either fully
+      // hidden (offsetParent null) or "visually hidden" a11y-only text positioned
+      // off-screen (e.g. position:absolute;left:-9999px), which still has a non-null
+      // offsetParent. Require both: attached to layout AND actually within the viewport.
       if (el.offsetParent === null) continue;
+      const r0 = el.getBoundingClientRect();
+      if (r0.width <= 0 || r0.height <= 0) continue;
+      if (r0.left < 0 || r0.top < 0 || r0.left > window.innerWidth || r0.top > window.innerHeight) continue;
       nameEl = el;
       break;
     }
