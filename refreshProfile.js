@@ -115,23 +115,38 @@ async function refreshName(page, firstName, lastName) {
     const nameRect = nameEl.getBoundingClientRect();
 
     // Don't guess by tag/class (icon markup varies wildly — <img>, <svg>, <i>, custom
-    // classes like "ic-pencil"). Instead scan every element near the name and pick the
-    // smallest icon-sized one (8-60px square-ish) — icons are reliably smaller than any
-    // surrounding text/container element.
-    const nearby = [];
-    for (const c of document.querySelectorAll('*')) {
-      const r = c.getBoundingClientRect();
-      const dy = Math.abs((r.top + r.height / 2) - (nameRect.top + nameRect.height / 2));
-      const dx = r.left - nameRect.right;
-      if (dy > 40 || dx < -10 || dx > 150) continue;
-      nearby.push({ el: c, r });
+    // classes like "ic-pencil"). Instead scan for the smallest icon-sized element
+    // (8-60px square-ish) — icons are reliably smaller than any surrounding text/container.
+    // The icon may be INSIDE the matched name element (a wide flex/row container whose
+    // only text node is the name, with the icon as a sibling child) rather than a
+    // neighboring element, so search nameEl's own subtree first, then fall back to
+    // nearby elements in the wider document (in case it's a true sibling instead).
+    function smallestIconIn(elements) {
+      let best = null;
+      let bestArea = Infinity;
+      for (const el of elements) {
+        const r = el.getBoundingClientRect();
+        if (r.width < 8 || r.height < 8 || r.width > 60 || r.height > 60) continue;
+        const area = r.width * r.height;
+        if (area < bestArea) { bestArea = area; best = el; }
+      }
+      return best;
     }
-    let best = null;
-    let bestArea = Infinity;
-    for (const { el, r } of nearby) {
-      if (r.width < 8 || r.height < 8 || r.width > 60 || r.height > 60) continue;
-      const area = r.width * r.height;
-      if (area < bestArea) { bestArea = area; best = el; }
+
+    let best = smallestIconIn(nameEl.querySelectorAll('*'));
+    if (!best && nameEl.parentElement) {
+      best = smallestIconIn(nameEl.parentElement.querySelectorAll('*'));
+    }
+    const nearby = [];
+    if (!best) {
+      for (const c of document.querySelectorAll('*')) {
+        const r = c.getBoundingClientRect();
+        const dy = Math.abs((r.top + r.height / 2) - (nameRect.top + nameRect.height / 2));
+        const dx = r.left - nameRect.right;
+        if (dy > 40 || dx < -10 || dx > 150) continue;
+        nearby.push({ el: c, r });
+      }
+      best = smallestIconIn(nearby.map(({ el }) => el));
     }
     if (!best) {
       const dump = nearby.slice(0, 25).map(({ el, r }) => ({
