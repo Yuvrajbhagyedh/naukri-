@@ -171,28 +171,24 @@ async function refreshName(page, firstName, lastName) {
   await page.waitForTimeout(1500);
   await shot(page, 'name-edit-modal-opened');
 
-  // Look for inputs whose placeholder/aria-label/name mentions "first" or "last" name.
-  const firstInput = page.locator(
-    'input[placeholder*="First" i], input[name*="first" i], input[aria-label*="First" i]'
-  ).first();
-  const lastInput = page.locator(
-    'input[placeholder*="Last" i], input[name*="last" i], input[aria-label*="Last" i]'
+  // Naukri Campus's edit-basic-details modal uses a single combined name field
+  // (name="name", placeholder "What's your good name?"), not separate First/Last inputs.
+  const nameInput = page.locator(
+    'input[name="name"], input[placeholder*="good name" i], input[placeholder*="full name" i]'
   ).first();
 
-  if ((await firstInput.count()) === 0 || (await lastInput.count()) === 0) {
+  if ((await nameInput.count()) === 0) {
     // Dump every visible input's identifying attributes so a follow-up fix doesn't need
     // another blind screenshot round-trip.
     const inputsDump = await page.evaluate(() => Array.from(document.querySelectorAll('input'))
       .filter((i) => i.offsetParent !== null)
       .map((i) => ({ type: i.type, name: i.name, placeholder: i.placeholder, ariaLabel: i.getAttribute('aria-label'), value: i.value })));
     log('  Visible inputs on page: ' + JSON.stringify(inputsDump));
-    throw new Error('Could not find First/Last name inputs in the edit modal.');
+    throw new Error('Could not find the name input in the edit modal.');
   }
 
-  await firstInput.fill('');
-  await firstInput.fill(firstName);
-  await lastInput.fill('');
-  await lastInput.fill(lastName);
+  await nameInput.fill('');
+  await nameInput.fill(fullName);
   await shot(page, 'name-refilled');
 
   const saveBtn = page.locator('button, [role="button"]').filter({ hasText: /^(Save|Update)$/i }).first();
